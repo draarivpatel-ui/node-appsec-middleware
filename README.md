@@ -12,7 +12,7 @@ It joins thirteen small security packages that have no dependencies of their own
 npm install github:draarivpatel-ui/node-appsec-middleware
 ```
 
-The package is not on npm yet, so `npm install node-appsec-middleware` does not work. Node.js 18 or newer is required. It works with `import`, `require` and TypeScript. TypeScript projects need `skipLibCheck: true`, and those that compile to `require` also need `module: nodenext`.
+The package is not on npm yet, so `npm install node-appsec-middleware` does not work. Node.js 18 or newer is required. It works with `import`, `require` and TypeScript. TypeScript projects need `skipLibCheck: true`. Projects that compile to `require` need `module: nodenext` with TypeScript 5.8 or newer, or `module: commonjs`. With `module: node16` they get error TS1479.
 
 ## Quick start
 
@@ -56,7 +56,7 @@ Location: /
 - Only JSON bodies are read. Form and file uploads need another parser, and with Fastify the CSRF token must be in the header.
 - A JSON request with an empty body is refused with 400.
 - Every request is logged to stdout as one JSON line. Set `logger: false` to stop that, or pass `logger.writer`.
-- Repeated webhook deliveries are refused only when you pass a `replayStore`. `MemoryReplayStore` keeps its list in memory, in one process.
+- Repeated webhook deliveries are refused only when you pass a `replayStore`. `MemoryReplayStore` remembers a delivery for 10 minutes and keeps at most 10000, in memory, in one process. GitHub signs no time, so the same delivery sent after that is accepted again. Set `ttlSeconds` and `maxEntries` for a longer window, or pass a shared store.
 
 ## Security controls
 
@@ -74,7 +74,7 @@ Location: /
 | ZIP uploads | `zipcage` | zip slip, archive bombs, path tricks |
 | Environment config | `envcage` | invalid config and accidental secret exposure |
 | JWT authentication | `@aarivbuildz/jwtguard` | forged tokens, algorithm confusion, missing claims |
-| Webhooks | `@aarivbuildz/hookverify` | forged provider signatures, and replayed deliveries when you pass a `replayStore` |
+| Webhooks | `@aarivbuildz/hookverify` | forged provider signatures, and replayed deliveries while a `replayStore` remembers them |
 
 ## Native Node.js http
 
@@ -331,7 +331,7 @@ app.post('/webhooks/github', githubWebhook, (req, res) => {
 });
 ```
 
-With the `replayStore`, a delivery with the same signature is refused the second time, also one you send again from the GitHub page. The middleware stores the exact signed bytes on `req.rawBody`. Never parse the body before verification.
+With the `replayStore`, a delivery with the same signature is refused if it comes again within 10 minutes, also one you send again from the GitHub page. The middleware stores the exact signed bytes on `req.rawBody`. Never parse the body before verification.
 
 GitHub cannot send your CSRF token. If you use `csrf`, add the webhook route before the shared middleware, or every delivery is refused with 403:
 
