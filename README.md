@@ -2,9 +2,61 @@
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/draarivpatel-ui/node-appsec-middleware/badge)](https://scorecard.dev/viewer/?uri=github.com/draarivpatel-ui/node-appsec-middleware)
 
-Drop-in HTTP security middleware for Node.js, Express, Fastify, and Koa. It composes thirteen focused, zero dependency security packages behind one small API.
+This is security middleware for Node.js, Express, Fastify and Koa. One call adds safe response headers and checks cookies, JSON bodies, redirects, CORS and CSRF tokens before your code runs.
 
-The package has no Express, Fastify, or Koa runtime dependency. It works directly with the request and response objects those frameworks already provide.
+It joins thirteen small security packages that have no dependencies of their own. It does not install Express, Fastify or Koa.
+
+## Install
+
+```sh
+npm install github:draarivpatel-ui/node-appsec-middleware
+```
+
+The package is not on npm yet, so `npm install node-appsec-middleware` does not work. Node.js 18 or newer is required. It works with `import`, `require` and TypeScript.
+
+## Quick start
+
+Save this as `server.mjs` and run `node server.mjs`.
+
+```js
+import http from 'node:http';
+import { createSecurityMiddleware } from 'node-appsec-middleware';
+
+const security = createSecurityMiddleware({ logger: false });
+
+http.createServer((req, res) => {
+  security(req, res, () => {
+    if (req.url.startsWith('/go')) {
+      res.safeRedirect(new URL(req.url, 'http://localhost').searchParams.get('to'));
+      return;
+    }
+    res.end(JSON.stringify({ body: req.body }));
+  });
+}).listen(3000);
+```
+
+Then, in another terminal:
+
+```console
+$ curl -s localhost:3000/ -H 'content-type: application/json' -d '{"name":"Ada"}'
+{"body":{"name":"Ada"}}
+
+$ curl -s localhost:3000/ -H 'content-type: application/json' -d '{"__proto__":{"admin":true}}'
+{"error":{"code":"JSONCAGE_PROTOTYPE_KEY","message":"request rejected"}}
+
+$ curl -s -i 'localhost:3000/go?to=https://evil.example/' | grep -iE "^HTTP|^location"
+HTTP/1.1 302 Found
+Location: /
+```
+
+## Limits
+
+- CSRF checks are off until you give `csrf.secrets`. Once on, they cover every POST, PUT, PATCH and DELETE that passes through the middleware, webhooks and token APIs included. See [Webhook verification](#webhook-verification).
+- `validateUrl` and `assertSafeUrl` look only at the address text. They do not look up the name, so a public name that points at a private address passes. Use `safeFetch` for requests, and keep a network rule for addresses that must never be reached.
+- Only JSON bodies are read. Form and file uploads need another parser, and with Fastify the CSRF token must be in the header.
+- A JSON request with an empty body is refused with 400.
+- Every request is logged to stdout as one JSON line. Set `logger: false` to stop that, or pass `logger.writer`.
+- Replay protection for webhooks is kept in memory, in one process.
 
 ## Security controls
 
@@ -23,14 +75,6 @@ The package has no Express, Fastify, or Koa runtime dependency. It works directl
 | Environment config | `envcage` | invalid config and accidental secret exposure |
 | JWT authentication | `@aarivbuildz/jwtguard` | forged tokens, algorithm confusion, missing claims |
 | Webhooks | `@aarivbuildz/hookverify` | forged provider signatures and replayed deliveries |
-
-## Install
-
-```sh
-npm install node-appsec-middleware
-```
-
-Node.js 18 or newer is required. The package ships ESM, CommonJS, and TypeScript declarations.
 
 ## Native Node.js http
 
@@ -198,7 +242,9 @@ Koa response helpers are exposed as `ctx.secureCookie`, `ctx.signSecureCookie`, 
 
 `createSecurityMiddleware(options)` returns an async `(req, res, next)` middleware. In normal mode it sends small JSON error responses. Set `passErrors: true` or provide `onError(error, req, res, next)` to integrate with a framework error pipeline.
 
-Every feature can be disabled with `false` or `{ enabled: false }`. Options not related to one feature are validated by the underlying package, so misspelled security settings do not silently weaken the feature that owns them.
+If your own code throws while the middleware is calling it, the answer is a plain 500. Express handles such errors itself.
+
+Every feature can be disabled with `false` or `{ enabled: false }`. A misspelled setting throws an error when the middleware is created. Webhook settings are the exception, because providers can have settings of their own.
 
 Request additions:
 
@@ -286,9 +332,18 @@ app.post('/webhooks/github', githubWebhook, (req, res) => {
 
 The middleware stores the exact signed bytes on `req.rawBody`. Never parse the body before verification.
 
+GitHub cannot send your CSRF token. If you use `csrf`, add the webhook route before the shared middleware, or every delivery is refused with 403:
+
+```js
+app.post('/webhooks/github', githubWebhook, handleDelivery);
+app.use(createSecurityMiddleware({ csrf: { secrets: [process.env.CSRF_SECRET] } }));
+```
+
+The same goes for an API that uses JWTs instead of cookies.
+
 ## Secure defaults are not universal defaults
 
-This package is conservative by design. Before production use, configure your real origins, redirect targets, secret rotation policy, accepted webhook providers, JWT algorithms, issuer, audience, and outbound URL policy. DNS resolution in `urlguard` is explicit and bounded; review its resolver requirements if your threat model includes DNS rebinding.
+This package is conservative by design. Before production use, configure your real origins, redirect targets, secret rotation policy, accepted webhook providers, JWT algorithms, issuer, audience, and outbound URL policy. `safeFetch` looks names up with the Node.js resolver unless you set `urlGuard.dns` to `false` or to a resolver of your own.
 
 ## Tests and verification
 
@@ -297,7 +352,7 @@ npm ci
 npm run verify
 ```
 
-The test suite starts real `node:http` servers and exercises attack payloads covering reflected CORS origins, open redirects, CRLF cookie injection, duplicate cookie tossing, prototype pollution, duplicate JSON keys, oversized bodies, forged JWT signatures, forged webhook signatures, CSRF mismatch, SSRF loopback targets, zip slip paths, path traversal, and CRLF log forging.
+The test suite starts real `node:http` servers and a real Fastify app, and sends attack payloads covering reflected CORS origins, open redirects, CRLF cookie injection, duplicate cookie tossing, prototype pollution, duplicate JSON keys, oversized bodies, forged JWT signatures, forged webhook signatures, CSRF mismatch, SSRF loopback targets, zip slip paths, path traversal, and CRLF log forging.
 
 ## License
 
