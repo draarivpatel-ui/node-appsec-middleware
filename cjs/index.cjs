@@ -45,6 +45,28 @@ const DEFAULT_JSON_CONTENT_TYPES = Object.freeze(['application/json']);
 const FASTIFY_JSON_SUFFIX_TYPE = /^application\/[^\s/;]+\+json\s*(?:;|$)/i;
 const DEFAULT_WEBHOOK_MAX_BODY_BYTES = 262144;
 
+// Settings of the packages that ignore names they do not know. A misspelled name there would leave
+// a weaker setting in place without a word, so it is refused here.
+const HEADER_OPTIONS = new Set([
+  'hsts', 'contentTypeOptions', 'referrerPolicy', 'permissionsPolicy', 'allowWildcardPermissions',
+  'crossOriginOpenerPolicy', 'crossOriginResourcePolicy', 'crossOriginEmbedderPolicy', 'allowUnsafeNone',
+  'frameOptions', 'csp'
+]);
+const HSTS_OPTIONS = new Set(['maxAge', 'includeSubDomains', 'preload']);
+const CSRF_OPTIONS = new Set([
+  'secrets', 'secret', 'getSessionId', 'origin', 'originCheck', 'fetchMetadata', 'cookie', 'header',
+  'bodyField', 'tokenTtlMs', 'clockSkewMs', 'mask', 'extractToken', 'crypto'
+]);
+const CSRF_COOKIE_OPTIONS = new Set(['name', 'path', 'secure', 'httpOnly', 'sameSite', 'maxAge', 'domain']);
+const URL_OPTIONS = new Set([
+  'allowedSchemes', 'allowUserinfo', 'allowedPorts', 'hostPolicy', 'dns', 'checkRebinding', 'rebindDelayMs',
+  'maxInputLength', 'idna', 'denyCidrs', 'allowCidrs', 'maxRedirects', 'fetch'
+]);
+const URL_HOST_OPTIONS = new Set(['allow', 'deny', 'allowPublicSuffix']);
+const PATH_OPTIONS = new Set([
+  'noSymlinks', 'allowSymlinksInsideRoot', 'caseInsensitive', 'mustExist', 'decodeCheck', 'maxPathLength'
+]);
+
 function hasOwn(object, key) {
   return Object.prototype.hasOwnProperty.call(object, key);
 }
@@ -165,6 +187,8 @@ function buildHeaderFeature(input) {
   const source = input === undefined || input === true ? {} : requireOptionsObject(input, 'header options');
   if (source.enabled === false) return { enabled: false, record: null };
   const headerOptions = copyExcept(source, new Set(['enabled']));
+  assertOnlyKeys(headerOptions, HEADER_OPTIONS, 'header options');
+  assertOnlyKeys(headerOptions.hsts, HSTS_OPTIONS, 'header options hsts');
   return {
     enabled: true,
     record: buildSecurityHeaders(headerOptions)
@@ -188,6 +212,8 @@ function buildCsrfFeature(input) {
   const source = requireOptionsObject(input, 'csrf options');
   if (source.enabled === false) return { enabled: false, shield: null };
   const shieldOptions = copyExcept(source, new Set(['enabled']));
+  assertOnlyKeys(shieldOptions, CSRF_OPTIONS, 'csrf options');
+  assertOnlyKeys(shieldOptions.cookie, CSRF_COOKIE_OPTIONS, 'csrf options cookie');
   if (shieldOptions.crypto === undefined) shieldOptions.crypto = nodeCrypto;
   return {
     enabled: true,
@@ -199,6 +225,8 @@ function buildUrlFeature(input) {
   if (input === false) return { enabled: false, guard: null, safeFetch: null };
   const source = requireOptionsObject(input, 'urlGuard options');
   const guardInput = copyExcept(source, new Set(['enabled']));
+  assertOnlyKeys(guardInput, URL_OPTIONS, 'urlGuard options');
+  assertOnlyKeys(guardInput.hostPolicy, URL_HOST_OPTIONS, 'urlGuard options hostPolicy');
   // urlguard itself takes a resolver function or false. true asks for the one Node.js provides.
   if (guardInput.dns === true) guardInput.dns = nodeResolve;
   const guard = createGuard(guardInput);
@@ -710,6 +738,7 @@ function createPathGuard(rootDir, options) {
   const source = requireOptionsObject(options, 'path guard options');
   const filenameOptions = source.filename === undefined ? undefined : requireOptionsObject(source.filename, 'filename options');
   const cageOptions = copyExcept(source, new Set(['filename']));
+  assertOnlyKeys(cageOptions, PATH_OPTIONS, 'path guard options');
   const cage = createCage(rootDir, cageOptions);
   return Object.freeze({
     root: cage.root,
@@ -838,9 +867,10 @@ function createWebhookMiddleware(options) {
   ]);
   const verifierOptions = copyExcept(source, control);
   const verifier = createVerifier(verifierOptions);
-  const maxBodyBytes = Number.isInteger(source.maxBodyBytes) && source.maxBodyBytes > 0
-    ? source.maxBodyBytes
-    : DEFAULT_WEBHOOK_MAX_BODY_BYTES;
+  if (source.maxBodyBytes !== undefined && !(Number.isInteger(source.maxBodyBytes) && source.maxBodyBytes > 0)) {
+    throw appsecError('ERR_APPSEC_INVALID_OPTIONS', 'webhook maxBodyBytes must be a positive integer', 500);
+  }
+  const maxBodyBytes = source.maxBodyBytes === undefined ? DEFAULT_WEBHOOK_MAX_BODY_BYTES : source.maxBodyBytes;
   const attachAs = typeof source.attachAs === 'string' && source.attachAs.length > 0 ? source.attachAs : 'webhook';
   const rawBodyProperty = typeof source.rawBodyProperty === 'string' && source.rawBodyProperty.length > 0
     ? source.rawBodyProperty

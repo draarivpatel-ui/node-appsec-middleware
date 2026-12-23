@@ -6,6 +6,7 @@ import http from 'node:http';
 import { signJwt } from '@aarivbuildz/jwtguard';
 import {
   createJwtAuthMiddleware,
+  createPathGuard,
   createSecurityMiddleware,
   createWebhookMiddleware,
   fastifyAppsecPlugin
@@ -126,6 +127,27 @@ test('urlGuard: safeFetch works with dns set to true, as in the README', async (
   );
   assert.doesNotMatch(result, /must be a function/);
   assert.equal(lookups.length <= 1, true);
+});
+
+test('misspelled settings are refused by the feature that owns them', () => {
+  const secrets = [CSRF_SECRET];
+  for (const options of [
+    { headers: { frameOption: 'DENY' } },
+    { headers: { hsts: { maxage: 1 } } },
+    { csrf: { secrets, cookiName: 'x' } },
+    { csrf: { secrets, cookie: { samesite: 'Strict' } } },
+    { urlGuard: { allowedScheme: ['https:'] } },
+    { urlGuard: { hostPolicy: { denied: ['internal.example'] } } },
+    { cors: { allowedOrigin: ['https://app.example'] } },
+    { json: { maxByte: 5 } }
+  ]) {
+    assert.throws(() => createSecurityMiddleware({ logger: false, ...options }), /unknown/i, JSON.stringify(options));
+  }
+  assert.throws(() => createPathGuard('/tmp', { decodeChek: true }), /unknown/i);
+  assert.throws(
+    () => createWebhookMiddleware({ provider: 'github', secret: WEBHOOK_SECRET, maxBodyBytes: '100' }),
+    /maxBodyBytes/
+  );
 });
 
 test('bodies that are not JSON and were already read are left alone', async () => {
