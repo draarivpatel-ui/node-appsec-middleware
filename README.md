@@ -56,7 +56,7 @@ Location: /
 - Only JSON bodies are read. Form and file uploads need another parser, and with Fastify the CSRF token must be in the header.
 - A JSON request with an empty body is refused with 400.
 - Every request is logged to stdout as one JSON line. Set `logger: false` to stop that, or pass `logger.writer`.
-- Replay protection for webhooks is kept in memory, in one process.
+- Repeated webhook deliveries are refused only when you pass a `replayStore`. `MemoryReplayStore` keeps its list in memory, in one process.
 
 ## Security controls
 
@@ -74,7 +74,7 @@ Location: /
 | ZIP uploads | `zipcage` | zip slip, archive bombs, path tricks |
 | Environment config | `envcage` | invalid config and accidental secret exposure |
 | JWT authentication | `@aarivbuildz/jwtguard` | forged tokens, algorithm confusion, missing claims |
-| Webhooks | `@aarivbuildz/hookverify` | forged provider signatures and replayed deliveries |
+| Webhooks | `@aarivbuildz/hookverify` | forged provider signatures, and replayed deliveries when you pass a `replayStore` |
 
 ## Native Node.js http
 
@@ -317,11 +317,12 @@ Verified claims are attached to `req.auth` by default.
 ### Webhook verification
 
 ```js
-import { createWebhookMiddleware } from 'node-appsec-middleware';
+import { createWebhookMiddleware, MemoryReplayStore } from 'node-appsec-middleware';
 
 const githubWebhook = createWebhookMiddleware({
   provider: 'github',
-  secret: process.env.GITHUB_WEBHOOK_SECRET
+  secret: process.env.GITHUB_WEBHOOK_SECRET,
+  replayStore: new MemoryReplayStore()
 });
 
 app.post('/webhooks/github', githubWebhook, (req, res) => {
@@ -330,7 +331,7 @@ app.post('/webhooks/github', githubWebhook, (req, res) => {
 });
 ```
 
-The middleware stores the exact signed bytes on `req.rawBody`. Never parse the body before verification.
+With the `replayStore`, a delivery with the same signature is refused the second time, also one you send again from the GitHub page. The middleware stores the exact signed bytes on `req.rawBody`. Never parse the body before verification.
 
 GitHub cannot send your CSRF token. If you use `csrf`, add the webhook route before the shared middleware, or every delivery is refused with 403:
 
