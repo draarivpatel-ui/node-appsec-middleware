@@ -73,9 +73,12 @@ export interface NodeRequestLike {
   url?: string;
   headers?: HeaderRecord;
   body?: unknown;
-  rawBody?: Uint8Array;
+  rawBody?: Uint8Array | string;
   socket?: { remoteAddress?: string };
-  [key: string]: unknown;
+  /** Shared security context, under the default contextKey. */
+  appsec?: SecurityContext;
+  secureCookies?: Record<string, string>;
+  csrfToken?: string;
 }
 
 export interface NodeResponseLike {
@@ -89,7 +92,6 @@ export interface NodeResponseLike {
   removeHeader?(name: string): unknown;
   end?(chunk?: unknown): unknown;
   once?(event: string, listener: (...args: unknown[]) => void): unknown;
-  [key: string]: unknown;
 }
 
 export type NextFunction = (error?: unknown) => void;
@@ -137,6 +139,13 @@ export interface LoggerMiddlewareOptions extends FormatSafeJsonLogOptions, Featu
   includeRemoteAddress?: boolean;
 }
 
+export interface UrlGuardMiddlewareOptions extends Omit<ValidateOptions, 'dns'>, FeatureToggle {
+  /** true uses the Node.js resolver. Lookups happen in safeFetch, not in validateUrl. */
+  dns?: ValidateOptions['dns'] | boolean;
+  /** Replacement for the global fetch that safeFetch calls. */
+  fetch?: typeof globalThis.fetch;
+}
+
 export interface SecurityMiddlewareOptions {
   headers?: (SecurityHeaderOptions & FeatureToggle) | false;
   cors?: (CorsPolicyOptions & FeatureToggle) | false;
@@ -144,7 +153,7 @@ export interface SecurityMiddlewareOptions {
   redirect?: (RedirectOptions & FeatureToggle) | false;
   json?: JsonMiddlewareOptions | false;
   csrf?: (ShieldOptions & FeatureToggle) | false;
-  urlGuard?: (ValidateOptions & FeatureToggle) | false;
+  urlGuard?: UrlGuardMiddlewareOptions | false;
   logger?: LoggerMiddlewareOptions | false;
   /** Request property that receives the shared security context. Default appsec. */
   contextKey?: string;
@@ -292,32 +301,26 @@ export interface FastifyReplyLike {
 }
 
 export interface FastifyLike {
-  addHook(name: 'onRequest', hook: (request: FastifyRequestLike, reply: FastifyReplyLike, done: (error?: unknown) => void) => void): unknown;
-  addContentTypeParser?(type: string | RegExp, options: Record<string, unknown>, parser: (request: unknown, body: unknown, done: (error?: unknown, value?: unknown) => void) => void): unknown;
+  addHook(name: 'onRequest', hook: (...args: never[]) => unknown): unknown;
+  addContentTypeParser?(type: string | RegExp, options: { parseAs: 'buffer'; bodyLimit?: number }, parser: (...args: never[]) => unknown): unknown;
   removeContentTypeParser?(type: string): unknown;
 }
 
+// One form only. With a second one, fastify.register() does not accept the plugin in TypeScript.
 export declare function fastifyAppsecPlugin(
   fastify: FastifyLike,
   options: SecurityMiddlewareOptions,
-  done: (error?: unknown) => void
-): void;
-export declare function fastifyAppsecPlugin(
-  fastify: FastifyLike,
-  done: (error?: unknown) => void
+  done: (error?: Error) => void
 ): void;
 
 export interface KoaContextLike {
   req: NodeRequestLike;
   res: NodeResponseLike;
-  request?: Record<string, unknown>;
+  request?: object;
   state?: Record<string, unknown>;
   status?: number;
   body?: unknown;
   respond?: boolean;
-  append?(name: string, value: string): unknown;
-  set?(name: string, value: string): unknown;
-  [key: string]: unknown;
 }
 
 export type KoaNextFunction = () => unknown | Promise<unknown>;
