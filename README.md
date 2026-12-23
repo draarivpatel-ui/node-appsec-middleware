@@ -12,7 +12,7 @@ It joins thirteen small security packages that have no dependencies of their own
 npm install github:draarivpatel-ui/node-appsec-middleware
 ```
 
-The package is not on npm yet, so `npm install node-appsec-middleware` does not work. Node.js 18 or newer is required. It works with `import`, `require` and TypeScript.
+The package is not on npm yet, so `npm install node-appsec-middleware` does not work. Node.js 18 or newer is required. It works with `import`, `require` and TypeScript. TypeScript projects need `skipLibCheck: true`, and those that compile to `require` also need `module: nodenext`.
 
 ## Quick start
 
@@ -51,7 +51,7 @@ Location: /
 
 ## Limits
 
-- CSRF checks are off until you give `csrf.secrets`. Once on, they cover every POST, PUT, PATCH and DELETE that passes through the middleware, webhooks and token APIs included. See [Webhook verification](#webhook-verification).
+- CSRF checks are off until you give `csrf.secrets`. Once on, they cover every POST, PUT, PATCH and DELETE that passes through the middleware, webhooks and token APIs included. See [Webhook verification](#webhook-verification). The Origin header is compared only when you also set `csrf.origin`.
 - `validateUrl` and `assertSafeUrl` look only at the address text. They do not look up the name, so a public name that points at a private address passes. Use `safeFetch` for requests, and keep a network rule for addresses that must never be reached.
 - Only JSON bodies are read. Form and file uploads need another parser, and with Fastify the CSRF token must be in the header.
 - A JSON request with an empty body is refused with 400.
@@ -251,7 +251,7 @@ Request additions:
 - `req.appsec`: immutable shared security context
 - `req.body`: parsed bounded JSON for JSON requests
 - `req.secureCookies`: validated inbound cookies when cookie parsing is enabled
-- `req.csrfToken`: token issued or validated for cookie based browser flows
+- `req.csrfToken`: token issued or validated for cookie based browser flows. Your page sends it back in the `x-csrf-token` header
 
 Response helpers:
 
@@ -325,7 +325,7 @@ const githubWebhook = createWebhookMiddleware({
 });
 
 app.post('/webhooks/github', githubWebhook, (req, res) => {
-  console.log(req.webhook.event, req.webhook.deliveryId);
+  console.log(req.webhook.provider, req.headers['x-github-event']);
   res.json({ ok: true });
 });
 ```
