@@ -52,11 +52,11 @@ Location: /
 ## Limits
 
 - CSRF checks are off until you give `csrf.secrets`. Once on, they cover every POST, PUT, PATCH and DELETE that passes through the middleware, webhooks and token APIs included. See [Webhook verification](#webhook-verification). The Origin header is compared only when you also set `csrf.origin`.
-- `validateUrl` and `assertSafeUrl` look only at the address text. They do not look up the name, so a public name that points at a private address passes. Use `safeFetch` for requests, and keep a network rule for addresses that must never be reached.
+- `validateUrl` and `assertSafeUrl` look only at the address text. They do not look up the name, so a public name that points at a private address passes. Use `safeFetch` for requests, and keep a network rule for addresses that must never be reached. Single-label names such as `https://intranet/` are refused unless `urlGuard.allowSingleLabelHostnames` is true or the exact name is in `hostPolicy.allow`. In `safeFetch`, `denyCidrs` and `allowCidrs` apply both to literal addresses and DNS answers.
 - Only JSON bodies are read. Form and file uploads need another parser, and with Fastify the CSRF token must be in the header.
 - A JSON request with an empty body is refused with 400.
 - Every request is logged to stdout as one JSON line. Set `logger: false` to stop that, or pass `logger.writer`.
-- Repeated webhook deliveries are refused only when you pass a `replayStore`. `MemoryReplayStore` remembers a delivery for 10 minutes and keeps at most 10000, in memory, in one process. GitHub signs no time, so the same delivery sent after that is accepted again. Set `ttlSeconds` and `maxEntries` for a longer window, or pass a shared store.
+- Repeated webhook deliveries are refused only when you pass a `replayStore`. `MemoryReplayStore` keeps at most 10000 deliveries, in memory, in one process. It keeps each one for `ttlSeconds` (10 minutes by default), or longer for a timestamp-bearing provider when the signed acceptance window ends later. GitHub signs no time, so the same delivery sent after the ttl is accepted again. Set `ttlSeconds` and `maxEntries` for a longer window, or pass a shared store.
 
 ## Security controls
 
@@ -68,7 +68,7 @@ Location: /
 | Redirects | `redirectcage` | open redirects, protocol relative redirects, dangerous schemes |
 | JSON bodies | `jsoncage` | oversized bodies, duplicate keys, prototype pollution, deep objects |
 | CSRF | `@aarivbuildz/csrfshield` | missing or mismatched cross-site request tokens |
-| SSRF URL validation | `@aarivbuildz/urlguard` | loopback, private network, metadata IP, and scheme abuse |
+| SSRF URL validation | `@aarivbuildz/urlguard` | loopback, private network, metadata IP, unapproved single-label names, and scheme abuse |
 | Logging | `logcage` | secret leakage and CRLF log forging |
 | Paths | `pathcage` | traversal outside an approved root |
 | ZIP uploads | `zipcage` | zip slip, archive bombs, path tricks |
@@ -331,7 +331,7 @@ app.post('/webhooks/github', githubWebhook, (req, res) => {
 });
 ```
 
-With the `replayStore`, a delivery with the same signature is refused if it comes again within 10 minutes, also one you send again from the GitHub page. The middleware stores the exact signed bytes on `req.rawBody`. Never parse the body before verification.
+With the `replayStore`, a delivery with the same signature is refused while the store retains it, including one you send again from the GitHub page. GitHub deliveries use the store ttl because GitHub signs no time. Timestamped providers can be retained longer when their acceptance window ends after the ttl. The middleware stores the exact signed bytes on `req.rawBody`. Never parse the body before verification.
 
 GitHub cannot send your CSRF token. If you use `csrf`, add the webhook route before the shared middleware, or every delivery is refused with 403:
 
@@ -353,7 +353,7 @@ npm ci
 npm run verify
 ```
 
-The test suite starts real `node:http` servers and a real Fastify app, and sends attack payloads covering reflected CORS origins, open redirects, CRLF cookie injection, duplicate cookie tossing, prototype pollution, duplicate JSON keys, oversized bodies, forged JWT signatures, forged webhook signatures, CSRF mismatch, SSRF loopback targets, zip slip paths, path traversal, and CRLF log forging.
+The test suite starts real `node:http` servers and a real Fastify app, and sends attack payloads covering reflected CORS origins, open redirects, CRLF cookie injection, duplicate cookie tossing, prototype pollution, duplicate JSON keys, oversized bodies, forged JWT signatures, forged webhook signatures, replay rotation, CSRF mismatch, SSRF loopback targets, denied DNS answers, zip slip paths, encoded path traversal, and CRLF log forging.
 
 ## License
 

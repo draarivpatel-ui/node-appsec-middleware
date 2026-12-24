@@ -60,7 +60,7 @@ const CSRF_OPTIONS = new Set([
 const CSRF_COOKIE_OPTIONS = new Set(['name', 'path', 'secure', 'httpOnly', 'sameSite', 'maxAge', 'domain']);
 const URL_OPTIONS = new Set([
   'allowedSchemes', 'allowUserinfo', 'allowedPorts', 'hostPolicy', 'dns', 'checkRebinding', 'rebindDelayMs',
-  'maxInputLength', 'idna', 'denyCidrs', 'allowCidrs', 'maxRedirects', 'fetch'
+  'maxInputLength', 'idna', 'denyCidrs', 'allowCidrs', 'allowSingleLabelHostnames', 'maxRedirects', 'fetch'
 ]);
 const URL_HOST_OPTIONS = new Set(['allow', 'deny', 'allowPublicSuffix']);
 const PATH_OPTIONS = new Set([
