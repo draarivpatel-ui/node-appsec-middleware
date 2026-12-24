@@ -313,6 +313,14 @@ test('logcage: structured cookie text is redacted', () => {
   assert.equal(redacted.includes('[REDACTED]'), true);
 });
 
+test('logcage: a secret behind terminal colour codes is redacted', () => {
+  const middleware = createSecurityMiddleware({
+    logger: { logRequests: false, writer: () => {} }
+  });
+  const redacted = middleware.appsec.log.redact('\u001b[32mpassword\u001b[0m=\u001b[33mhunter2\u001b[0m');
+  assert.equal(redacted.includes('hunter2'), false);
+});
+
 test('pathcage: traversal still encoded after the decode cap is rejected', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'appsec-update-'));
   try {
