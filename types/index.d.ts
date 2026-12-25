@@ -331,3 +331,16 @@ export declare function createKoaSecurityMiddleware(
 
 export { MemoryReplayStore } from '@aarivbuildz/hookverify';
 export type { ReplayStore, VerificationResult };
+
+declare const appsec: {
+  createSecurityMiddleware: typeof createSecurityMiddleware;
+  createPathGuard: typeof createPathGuard;
+  createEnvGuard: typeof createEnvGuard;
+  createZipUploadGuard: typeof createZipUploadGuard;
+  createJwtAuthMiddleware: typeof createJwtAuthMiddleware;
+  createWebhookMiddleware: typeof createWebhookMiddleware;
+  fastifyAppsecPlugin: typeof fastifyAppsecPlugin;
+  createKoaSecurityMiddleware: typeof createKoaSecurityMiddleware;
+  MemoryReplayStore: typeof import('@aarivbuildz/hookverify').MemoryReplayStore;
+};
+export default appsec;

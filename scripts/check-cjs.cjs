@@ -19,6 +19,7 @@ async function main() {
   for (const name of names) {
     assert.equal(typeof cjs[name], 'function', `CJS export ${name} is missing`);
     assert.equal(typeof esm[name], 'function', `ESM export ${name} is missing`);
+    assert.equal(esm.default[name], esm[name], `default export is missing ${name}`);
   }
   assert.equal(typeof cjs.default.createSecurityMiddleware, 'function');
   console.log(`CJS and ESM export check passed for ${names.length} entry points`);
