@@ -408,7 +408,7 @@ async function handleAppError(error, request, response, next, behavior) {
 
 async function continueToApp(request, response, next, behavior) {
   try {
-    if (typeof next === 'function') next();
+    if (typeof next === 'function') await next();
     return 'next';
   } catch (error) {
     return handleAppError(error, request, response, next, behavior);

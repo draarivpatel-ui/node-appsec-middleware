@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const types = fs.readFileSync(path.join(root, 'types', 'index.d.ts'), 'utf8');
+assert.equal(fs.readFileSync(path.join(root, 'types', 'index.d.cts'), 'utf8'), types,
+  'CommonJS and ESM declarations must match');
 const required = [
   'createSecurityMiddleware',
   'createPathGuard',
