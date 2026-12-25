@@ -203,3 +203,20 @@ test('webhook: a raw body kept as text or as a Uint8Array is verified', async ()
     }
   }
 });
+
+test('a rejected async route sends a single 500 response', async () => {
+  const security = createSecurityMiddleware({ logger: false });
+  let calls = 0;
+  const result = await send(async (request, response) => {
+    const route = async () => {
+      calls += 1;
+      await Promise.resolve();
+      throw new Error('private route detail');
+    };
+    await security(request, response, route);
+    if (!response.writableEnded) response.end('returned before handling the error');
+  });
+  assert.equal(result.status, 500);
+  assert.equal(result.text.includes('private route detail'), false);
+  assert.equal(calls, 1);
+});

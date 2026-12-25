@@ -242,7 +242,7 @@ Koa response helpers are exposed as `ctx.secureCookie`, `ctx.signSecureCookie`, 
 
 `createSecurityMiddleware(options)` returns an async `(req, res, next)` middleware. In normal mode it sends small JSON error responses. Set `passErrors: true` or provide `onError(error, req, res, next)` to integrate with a framework error pipeline.
 
-If your own code throws while the middleware is calling it, the answer is a plain 500. Express handles such errors itself.
+If your own code throws or returns a rejected promise to the middleware, the answer is a plain 500. Express handles such errors itself.
 
 Every feature can be disabled with `false` or `{ enabled: false }`. A misspelled setting throws an error when the middleware is created. Webhook settings are the exception, because providers can have settings of their own.
 
