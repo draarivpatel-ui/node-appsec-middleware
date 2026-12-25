@@ -12,7 +12,7 @@ It joins thirteen small security packages that have no dependencies of their own
 npm install --allow-git=root github:draarivpatel-ui/node-appsec-middleware
 ```
 
-The package is not on npm yet, so `npm install node-appsec-middleware` does not work. npm 12 and newer need `--allow-git=root` to install a package from GitHub. Add the line `allow-git=root` to your project's `.npmrc` so later `npm install` and `npm ci` runs work too. Node.js 18 or newer is required. It works with `import`, `require` and TypeScript. TypeScript projects need `skipLibCheck: true`. Projects that compile to `require` need `module: nodenext` with TypeScript 5.8 or newer, or `module: commonjs`. With `module: node16` they get error TS1479.
+The package is not on npm yet, so `npm install node-appsec-middleware` does not work. npm 12 and newer need `--allow-git=root` to install a package from GitHub. Add the line `allow-git=root` to your project's `.npmrc` so later `npm install` and `npm ci` runs work too. Node.js 18 or newer is required. It works with `import`, `require` and TypeScript. TypeScript projects need `skipLibCheck: true`. TypeScript projects using `module: node16` can use either entry point.
 
 ## Quick start
 
