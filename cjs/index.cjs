@@ -129,11 +129,6 @@ function asArray(value, label) {
   return list;
 }
 
-function normalizeFeatureInput(value, label) {
-  if (value === false) return null;
-  return requireOptionsObject(value, label);
-}
-
 function buildJsonFeature(input) {
   if (input === false) {
     return { enabled: false, cage: null, methods: new Set(), contentTypes: new Set(), allowJsonSuffix: true };

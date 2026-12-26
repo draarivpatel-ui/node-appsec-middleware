@@ -30,10 +30,6 @@ export async function startMiddlewareServer(middleware, route) {
   return listen(serverForMiddleware(middleware, route));
 }
 
-export async function responseText(response) {
-  return { status: response.status, headers: response.headers, text: await response.text() };
-}
-
 export async function responseJson(response) {
   const text = await response.text();
   try {
