@@ -44,6 +44,7 @@ const DEFAULT_JSON_CONTENT_TYPES = Object.freeze(['application/json']);
 // optional parameter list after the media type while keeping both ends anchored.
 const FASTIFY_JSON_SUFFIX_TYPE = /^application\/[^\s/;]+\+json\s*(?:;|$)/i;
 const DEFAULT_WEBHOOK_MAX_BODY_BYTES = 262144;
+const MAX_READ_TIMEOUT_MS = 2147483647;
 
 // Settings of the packages that ignore names they do not know. A misspelled name there would leave
 // a weaker setting in place without a word, so it is refused here.
@@ -129,13 +130,29 @@ function asArray(value, label) {
   return list;
 }
 
+function parseReadTimeoutMs(value, label) {
+  if (value === undefined) return null;
+  if (!Number.isInteger(value) || value <= 0 || value > MAX_READ_TIMEOUT_MS) {
+    throw appsecError('ERR_APPSEC_INVALID_OPTIONS', `${label} readTimeoutMs must be a positive integer`, 500);
+  }
+  return value;
+}
+
 function buildJsonFeature(input) {
   if (input === false) {
-    return { enabled: false, cage: null, methods: new Set(), contentTypes: new Set(), allowJsonSuffix: true };
+    return {
+      enabled: false,
+      cage: null,
+      methods: new Set(),
+      contentTypes: new Set(),
+      allowJsonSuffix: true,
+      readTimeoutMs: null
+    };
   }
   const source = requireOptionsObject(input, 'json options');
-  const control = new Set(['enabled', 'methods', 'contentTypes', 'allowJsonSuffix']);
+  const control = new Set(['enabled', 'methods', 'contentTypes', 'allowJsonSuffix', 'readTimeoutMs']);
   const cage = createJsonCage(copyExcept(source, control));
+  const readTimeoutMs = parseReadTimeoutMs(source.readTimeoutMs, 'json');
   const methods = new Set(
     (source.methods === undefined ? DEFAULT_JSON_METHODS : asArray(source.methods, 'json methods'))
       .map((method) => method.toUpperCase())
@@ -149,7 +166,8 @@ function buildJsonFeature(input) {
     cage,
     methods,
     contentTypes,
-    allowJsonSuffix: source.allowJsonSuffix !== false
+    allowJsonSuffix: source.allowJsonSuffix !== false,
+    readTimeoutMs
   };
 }
 
@@ -357,6 +375,7 @@ function publicErrorMessage(status) {
   if (status === 400) return 'request rejected';
   if (status === 401) return 'authentication required';
   if (status === 403) return 'request forbidden';
+  if (status === 408) return 'request body timeout';
   if (status === 413) return 'request body too large';
   if (status === 415) return 'unsupported media type';
   if (status >= 500) return 'internal server error';
@@ -371,6 +390,7 @@ function writeJsonResponse(response, status, payload) {
     response.setHeader('Content-Type', 'application/json; charset=utf-8');
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Content-Length', body.length);
+    if (status === 408) response.setHeader('Connection', 'close');
   }
   if (typeof response.end === 'function') response.end(body);
   return true;
@@ -429,7 +449,11 @@ function createBodyLimitError() {
   return appsecError('ERR_APPSEC_BODY_TOO_LARGE', 'request body exceeds the configured byte limit', 413);
 }
 
-function readRequestBody(request, maxBytes) {
+function createBodyTimeoutError() {
+  return appsecError('ERR_APPSEC_BODY_TIMEOUT', 'request body read timed out', 408);
+}
+
+function readRequestBody(request, maxBytes, readTimeoutMs) {
   return new Promise((resolve, reject) => {
     if (!request || typeof request.on !== 'function') {
       resolve(Buffer.alloc(0));
@@ -442,11 +466,18 @@ function readRequestBody(request, maxBytes) {
     const chunks = [];
     let total = 0;
     let settled = false;
+    let timer = null;
 
     function cleanup() {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
       request.removeListener('data', onData);
       request.removeListener('end', onEnd);
       request.removeListener('error', onError);
+      request.removeListener('aborted', onAborted);
+      request.removeListener('close', onClose);
     }
 
     function fail(error) {
@@ -458,6 +489,7 @@ function readRequestBody(request, maxBytes) {
     }
 
     function onData(chunk) {
+      if (settled) return;
       const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       total += bytes.length;
       if (total > maxBytes) {
@@ -478,9 +510,27 @@ function readRequestBody(request, maxBytes) {
       fail(error);
     }
 
+    function onAborted() {
+      fail(appsecError('ERR_APPSEC_BODY_ABORTED', 'request body stream aborted', 400));
+    }
+
+    function onClose() {
+      if (!settled && request.readableEnded !== true && request.complete !== true) {
+        fail(appsecError('ERR_APPSEC_BODY_ABORTED', 'request body stream closed before completion', 400));
+      }
+    }
+
+    if (readTimeoutMs !== null && readTimeoutMs !== undefined) {
+      timer = setTimeout(() => {
+        fail(createBodyTimeoutError());
+      }, readTimeoutMs);
+    }
+
     request.on('data', onData);
     request.once('end', onEnd);
     request.once('error', onError);
+    request.once('aborted', onAborted);
+    request.once('close', onClose);
   });
 }
 
@@ -542,7 +592,7 @@ async function applyJsonBodyGuard(request, feature) {
     if (typeof request.resume === 'function') request.resume();
     throw createBodyLimitError();
   }
-  const raw = await readRequestBody(request, maxBytes);
+  const raw = await readRequestBody(request, maxBytes, feature.readTimeoutMs);
   if (request.rawBody === undefined) {
     attachRequestValue(request, 'rawBody', raw);
   }
@@ -858,7 +908,7 @@ function createWebhookMiddleware(options) {
     throw appsecError('ERR_APPSEC_INVALID_OPTIONS', 'webhook secret or secrets are required', 500);
   }
   const control = new Set([
-    'provider', 'maxBodyBytes', 'attachAs', 'rawBodyProperty', 'passErrors', 'onError', 'enabled'
+    'provider', 'maxBodyBytes', 'readTimeoutMs', 'attachAs', 'rawBodyProperty', 'passErrors', 'onError', 'enabled'
   ]);
   const verifierOptions = copyExcept(source, control);
   const verifier = createVerifier(verifierOptions);
@@ -866,6 +916,7 @@ function createWebhookMiddleware(options) {
     throw appsecError('ERR_APPSEC_INVALID_OPTIONS', 'webhook maxBodyBytes must be a positive integer', 500);
   }
   const maxBodyBytes = source.maxBodyBytes === undefined ? DEFAULT_WEBHOOK_MAX_BODY_BYTES : source.maxBodyBytes;
+  const readTimeoutMs = parseReadTimeoutMs(source.readTimeoutMs, 'webhook');
   const attachAs = typeof source.attachAs === 'string' && source.attachAs.length > 0 ? source.attachAs : 'webhook';
   const rawBodyProperty = typeof source.rawBodyProperty === 'string' && source.rawBodyProperty.length > 0
     ? source.rawBodyProperty
@@ -889,7 +940,7 @@ function createWebhookMiddleware(options) {
           if (typeof request.resume === 'function') request.resume();
           throw createBodyLimitError();
         }
-        raw = await readRequestBody(request, maxBodyBytes);
+        raw = await readRequestBody(request, maxBodyBytes, readTimeoutMs);
       }
       if (isRawBody(existingRaw) && existingRaw !== raw) request[rawBodyProperty] = raw;
       else attachRequestValue(request, rawBodyProperty, raw);
