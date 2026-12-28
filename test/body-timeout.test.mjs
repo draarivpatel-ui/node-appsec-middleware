@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import http2 from 'node:http2';
 import { createSecurityMiddleware, createWebhookMiddleware } from '../src/index.mjs';
 import { WEBHOOK_SECRET, close, githubSignature, startMiddlewareServer } from './test-utils.mjs';
 
@@ -328,6 +329,33 @@ test('passErrors forwards ERR_APPSEC_BODY_TIMEOUT with status 408 to next', asyn
     assert.deepEqual(result.json, { forwarded: 'ERR_APPSEC_BODY_TIMEOUT' });
   } finally {
     server.closeAllConnections?.();
+    await close(server);
+  }
+});
+
+test('an HTTP/2 client that leaves during the upload does not stop the server', async () => {
+  const middleware = createSecurityMiddleware({ logger: false, csrf: false, json: { readTimeoutMs: 5000 } });
+  let finished;
+  const handled = new Promise((resolve) => {
+    finished = resolve;
+  });
+  const server = http2.createServer((request, response) => {
+    middleware(request, response, () => response.end('ok')).then(() => finished('answered'), finished);
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const client = http2.connect(`http://127.0.0.1:${server.address().port}`);
+  client.on('error', () => {});
+  try {
+    const upload = client.request({ ':method': 'POST', ':path': '/', 'content-type': 'application/json' });
+    upload.on('error', () => {});
+    upload.write('{"a":');
+    setTimeout(() => client.destroy(), 100);
+    assert.equal(await handled, 'answered');
+  } finally {
+    client.destroy();
     await close(server);
   }
 });

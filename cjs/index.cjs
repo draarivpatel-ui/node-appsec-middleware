@@ -383,6 +383,8 @@ function publicErrorMessage(status) {
 
 function writeJsonResponse(response, status, payload) {
   if (!response || responseEnded(response) || response.headersSent === true) return false;
+  // The client of an HTTP/2 request is gone. Node 18 throws when an answer is written to it.
+  if (response.stream && (response.stream.destroyed || response.stream.closed)) return true;
   const body = Buffer.from(JSON.stringify(payload), 'utf8');
   response.statusCode = status;
   if (typeof response.setHeader === 'function') {
