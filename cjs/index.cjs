@@ -375,7 +375,6 @@ function publicErrorMessage(status) {
   if (status === 400) return 'request rejected';
   if (status === 401) return 'authentication required';
   if (status === 403) return 'request forbidden';
-  if (status === 408) return 'request body timeout';
   if (status === 413) return 'request body too large';
   if (status === 415) return 'unsupported media type';
   if (status >= 500) return 'internal server error';
@@ -390,7 +389,9 @@ function writeJsonResponse(response, status, payload) {
     response.setHeader('Content-Type', 'application/json; charset=utf-8');
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Content-Length', body.length);
-    if (status === 408) response.setHeader('Connection', 'close');
+    if (status === 408 && payload?.error?.code === 'ERR_APPSEC_BODY_TIMEOUT' && !response.stream) {
+      response.setHeader('Connection', 'close');
+    }
   }
   if (typeof response.end === 'function') response.end(body);
   return true;
@@ -401,7 +402,9 @@ function writeSecurityError(response, error) {
   return writeJsonResponse(response, status, {
     error: {
       code: safeErrorCode(error),
-      message: publicErrorMessage(status)
+      message: error?.code === 'ERR_APPSEC_BODY_TIMEOUT'
+        ? 'request body timeout'
+        : publicErrorMessage(status)
     }
   });
 }
@@ -529,8 +532,10 @@ function readRequestBody(request, maxBytes, readTimeoutMs) {
     request.on('data', onData);
     request.once('end', onEnd);
     request.once('error', onError);
-    request.once('aborted', onAborted);
-    request.once('close', onClose);
+    if (readTimeoutMs !== null && readTimeoutMs !== undefined) {
+      request.once('aborted', onAborted);
+      request.once('close', onClose);
+    }
   });
 }
 
@@ -964,7 +969,15 @@ function appendFrameworkSetCookie(target, serialized, rawResponse) {
 
 function registerFastifyJsonParser(fastify, jsonInput) {
   if (!fastify || typeof fastify.addContentTypeParser !== 'function' || jsonInput === false) return false;
-  const feature = buildJsonFeature(jsonInput);
+  const source = requireOptionsObject(jsonInput, 'json options');
+  if (source.readTimeoutMs !== undefined) {
+    throw appsecError(
+      'ERR_APPSEC_INVALID_OPTIONS',
+      'json readTimeoutMs is not supported by Fastify; configure Fastify or Node server timeouts instead',
+      500
+    );
+  }
+  const feature = buildJsonFeature(source);
   if (!feature.enabled || !feature.cage) return false;
   if (typeof fastify.removeContentTypeParser === 'function') {
     try {
