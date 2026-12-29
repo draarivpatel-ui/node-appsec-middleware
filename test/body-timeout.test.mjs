@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import http2 from 'node:http2';
-import { createSecurityMiddleware, createWebhookMiddleware } from '../src/index.mjs';
+import { createSecurityMiddleware, createWebhookMiddleware, fastifyAppsecPlugin } from '../src/index.mjs';
 import { WEBHOOK_SECRET, close, githubSignature, startMiddlewareServer } from './test-utils.mjs';
 
 function sendRawRequest({ baseUrl, method = 'POST', path = '/', headers = {}, write }) {
@@ -358,6 +358,67 @@ test('an HTTP/2 client that leaves during the upload does not stop the server', 
     client.destroy();
     await close(server);
   }
+});
+
+test("an app's own 408 keeps its message and the connection", async () => {
+  const middleware = createSecurityMiddleware({ logger: false, csrf: false });
+  const { server, baseUrl } = await startMiddlewareServer(middleware, () => {
+    throw Object.assign(new Error('app is slow'), { status: 408 });
+  });
+  try {
+    const result = await sendRawRequest({
+      baseUrl,
+      headers: { 'content-type': 'application/json', connection: 'keep-alive' },
+      write: (req) => req.end('{}')
+    });
+    assert.equal(result.status, 408);
+    assert.equal(result.json.error.message, 'request rejected');
+    assert.notEqual(result.headers.connection, 'close');
+  } finally {
+    server.closeAllConnections?.();
+    await close(server);
+  }
+});
+
+for (const [name, json, code] of [
+  ['without readTimeoutMs a client that leaves is still reported as ECONNRESET', {}, 'ECONNRESET'],
+  ['with readTimeoutMs a client that leaves is reported as an aborted body', { readTimeoutMs: 5000 }, 'ERR_APPSEC_BODY_ABORTED']
+]) {
+  test(name, async () => {
+    const middleware = createSecurityMiddleware({ logger: false, csrf: false, passErrors: true, json });
+    let report;
+    const reported = new Promise((resolve) => {
+      report = resolve;
+    });
+    const server = http.createServer((request, response) => {
+      middleware(request, response, (error) => report(error));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const upload = http.request({
+      host: '127.0.0.1',
+      port: server.address().port,
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': 100 }
+    });
+    upload.on('error', () => {});
+    try {
+      upload.write('{"a":');
+      setTimeout(() => upload.destroy(), 100);
+      assert.equal((await reported)?.code, code);
+    } finally {
+      upload.destroy();
+      await close(server);
+    }
+  });
+}
+
+test('Fastify refuses json.readTimeoutMs', () => {
+  const fastify = { addHook() {}, addContentTypeParser() {}, removeContentTypeParser() {} };
+  let failure;
+  fastifyAppsecPlugin(fastify, { logger: false, json: { readTimeoutMs: 1000 } }, (error) => {
+    failure = error;
+  });
+  assert.equal(failure?.code, 'ERR_APPSEC_INVALID_OPTIONS');
 });
 
 test('readTimeoutMs option validation rejects invalid values and misspelled keys', () => {
