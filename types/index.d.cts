@@ -115,6 +115,8 @@ export interface JsonMiddlewareOptions extends JsonCageOptions, FeatureToggle {
   contentTypes?: string | readonly string[];
   /** Also parse application/*+json media types. Default true. */
   allowJsonSuffix?: boolean;
+  /** Opt-in maximum time in milliseconds to read the request body stream. Disabled by default. */
+  readTimeoutMs?: number;
 }
 
 export interface CookieMiddlewareOptions extends FeatureToggle {
@@ -270,6 +272,8 @@ export declare function createJwtAuthMiddleware(
 export interface WebhookMiddlewareOptions extends HookVerifyOptions {
   provider: string | Provider;
   maxBodyBytes?: number;
+  /** Opt-in maximum time in milliseconds to read the request body stream. Disabled by default. */
+  readTimeoutMs?: number;
   /** Request property for the verification result. Default webhook. */
   attachAs?: string;
   /** Request property for the byte exact body. Default rawBody. */
